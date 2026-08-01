@@ -9,6 +9,7 @@ import {
 } from "obsidian";
 
 import { TABLE_REGEX } from "src/utils/constants";
+import { parseLookupRange } from "src/utils/lookup";
 import { StackRoller } from "../dice/stack";
 import { GenericFileRoller } from "../roller";
 import { API } from "src/api/api";
@@ -209,7 +210,10 @@ export class TableRoller extends GenericFileRoller<string> {
                     const rollsRoller = roller as StackRoller;
                     rollsRoller.addContexts(...this.components);
                     await rollsRoller.roll();
-                    this.rolls = rollsRoller.result;
+                    this.rolls = Number(rollsRoller.result);
+                    if (!Number.isFinite(this.rolls) || this.rolls < 1) {
+                        this.rolls = 1;
+                    }
                     if (!rollsRoller.isStatic) {
                         formula = formula.replace(
                             this.rollsFormula,
@@ -236,14 +240,14 @@ export class TableRoller extends GenericFileRoller<string> {
                         (range[1] === undefined && result === range[0]) ||
                         (result >= range[0] && range[1] >= result)
                 );
+                const lookupDisplay = `${this.lookupRoller.original.trim()} --> ${`${this.lookupRoller.getDisplayText()}${
+                    this.header ? " | " + this.header : ""
+                }`.trim()}`;
                 if (option) {
-                    subTooltip =
-                        this.lookupRoller.original.trim() +
-                        " --> " +
-                        `${this.lookupRoller.getDisplayText()}${
-                            this.header ? " | " + this.header : ""
-                        }`.trim();
+                    subTooltip = lookupDisplay;
                     selectedOption = option[1];
+                } else {
+                    subTooltip = `${lookupDisplay} (no matching entry for ${result})`;
                 }
             } else {
                 const options = [...this.options];
@@ -358,24 +362,29 @@ export class TableRoller extends GenericFileRoller<string> {
                     if (roller instanceof StackRoller) {
                         this.lookupRoller = roller;
 
-                        this.lookupRanges = table.rows.map((row) => {
-                            const [range, option] = row
-                                .replace(/\\\|/g, "{ESCAPED_PIPE}")
-                                .split("|")
-                                .map((str) =>
-                                    str.replace(/{ESCAPED_PIPE}/g, "\\|")
-                                )
-                                .map((s) => s.trim());
+                        this.lookupRanges = table.rows
+                            .map((row) => {
+                                const [range, option] = row
+                                    .replace(/\\\|/g, "{ESCAPED_PIPE}")
+                                    .split("|")
+                                    .map((str) =>
+                                        str.replace(/{ESCAPED_PIPE}/g, "\\|")
+                                    )
+                                    .map((s) => s.trim());
 
-                            let [, min, max] =
-                                range.match(/(\d+)(?:[^\d]+?(\d+))?/) ?? [];
+                                const parsedRange = parseLookupRange(range);
+                                if (!parsedRange) return;
 
-                            if (!min && !max) return;
-                            return [
-                                [Number(min), max ? Number(max) : undefined],
-                                option
-                            ];
-                        });
+                                return [parsedRange, option];
+                            })
+                            .filter(
+                                (
+                                    entry
+                                ): entry is [
+                                    [min: number, max: number],
+                                    string
+                                ] => entry != null
+                            );
                         this.isLookup = true;
                     }
                 }
